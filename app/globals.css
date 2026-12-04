@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@plugin "../heroui.plugin.js";
+@source "../node_modules/@heroui/theme/dist/**/*.{js,mjs}";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: #061B68;
+}
+
+.rupee-divider {
+  height: 3px;
+  background: linear-gradient(90deg, #EB9323 0%, #0A2484 50%, #EB9323 100%);
+  border-radius: 999px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
