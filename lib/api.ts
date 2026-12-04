@@ -4,7 +4,7 @@
  * or in Cloudflare Pages environment variables for production.
  * When empty, the app runs purely on browser localStorage.
  */
-export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "https://trackmyruepee-api.vangaabhi766.workers.dev/").replace(/\/$/, "");
 
 export function hasApiConfigured(): boolean {
   return API_BASE.length > 0;
