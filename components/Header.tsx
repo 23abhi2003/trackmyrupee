@@ -35,7 +35,7 @@ export default function Header({
   const { isOpen: profileOpen, onOpen: openProfile, onOpenChange: onProfileOpenChange } = useDisclosure();
 
   const displayName = store.profile?.name?.trim() || "Profile";
-  const displaySub = store.profile?.email || store.profile?.phone || maskedPhone || "";
+  const displaySub = store.profile?.phone || maskedPhone || "";
   const dp = store.profile?.dp || undefined;
   const initial = (store.profile?.name?.trim() || "₹").charAt(0).toUpperCase();
 

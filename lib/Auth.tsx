@@ -18,37 +18,23 @@ interface StoredSessionPayload extends AuthSession {
 
 interface RegisterParams {
   name: string;
-  email: string;
   phone: string;
   password: string;
-  otp: string;
-  otpToken: string;
 }
 
 interface AuthContextValue {
   session: AuthSession | null;
   cryptoKey: CryptoKey | null;
   loading: boolean;
-  login: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  sendOtp: (
-    email: string,
-    name?: string
-  ) => Promise<{ ok: boolean; otpToken?: string; demoOtp?: string; emailSent?: boolean; error?: string }>;
-  verifyOtp: (email: string, otp: string, otpToken: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (phone: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   register: (params: RegisterParams) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function maskIdentifier(raw: string): string {
-  const s = raw.trim();
-  if (s.includes("@")) {
-    const [local, domain] = s.split("@");
-    const visible = local.slice(0, 2);
-    return `${visible}•••@${domain}`;
-  }
-  const digits = s.replace(/\D/g, "");
+function maskPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
   if (digits.length <= 4) return "••••";
   return `••••••${digits.slice(-4)}`;
 }
@@ -96,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function finalizeSession(
-    identifier: string,
+    phone: string,
     password: string,
     data: { token: string; vaultId: string; vaultSalt: string; expiresAt?: number }
   ): Promise<{ key: CryptoKey; nextSession: AuthSession }> {
@@ -104,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const jwk = await exportKeyToJwk(key);
     const nextSession: AuthSession = {
       vaultId: data.vaultId,
-      maskedLabel: maskIdentifier(identifier),
+      maskedLabel: maskPhone(phone),
       token: data.token,
       expiresAt: data.expiresAt || Date.now() + 7 * 86400 * 1000,
     };
@@ -113,12 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { key, nextSession };
   }
 
-  async function login(identifier: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  async function login(phone: string, password: string): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: identifier.trim(), password: password.trim() }),
+        body: JSON.stringify({ phone: phone.trim(), password: password.trim() }),
       });
 
       const data = (await res.json().catch(() => ({}))) as {
@@ -130,10 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
 
       if (!res.ok || !data.token || !data.vaultId || !data.vaultSalt) {
-        return { ok: false, error: data.error || "Invalid email/mobile number or password." };
+        return { ok: false, error: data.error || "Invalid mobile number or password." };
       }
 
-      const { key, nextSession } = await finalizeSession(identifier, password, {
+      const { key, nextSession } = await finalizeSession(phone, password, {
         token: data.token,
         vaultId: data.vaultId,
         vaultSalt: data.vaultSalt,
@@ -147,57 +133,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function sendOtp(email: string, name?: string) {
-    try {
-      const res = await apiFetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), name: name?.trim() }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        otpToken?: string;
-        demoOtp?: string;
-        emailSent?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.otpToken) {
-        return { ok: false, error: data.error || "Could not send email OTP." };
-      }
-      return { ok: true, otpToken: data.otpToken, demoOtp: data.demoOtp, emailSent: data.emailSent };
-    } catch {
-      return { ok: false, error: "Could not reach the server. Check your connection and try again." };
-    }
-  }
-
-  async function verifyOtp(email: string, otp: string, otpToken: string) {
-    try {
-      const res = await apiFetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), otp: otp.trim(), otpToken }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        return { ok: false, error: data.error || "Invalid OTP." };
-      }
-      return { ok: true };
-    } catch {
-      return { ok: false, error: "Could not verify OTP. Check your connection and try again." };
-    }
-  }
-
   async function register(params: RegisterParams): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await apiFetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: params.email.trim().toLowerCase(),
           phone: params.phone.trim(),
           password: params.password.trim(),
-          otp: params.otp.trim(),
-          otpToken: params.otpToken,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -211,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: data.error || "Could not create account." };
       }
 
-      const { key, nextSession } = await finalizeSession(params.email, params.password, {
+      const { key, nextSession } = await finalizeSession(params.phone, params.password, {
         token: data.token,
         vaultId: data.vaultId,
         vaultSalt: data.vaultSalt,
@@ -222,7 +165,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ...emptyStore(),
         profile: {
           name: params.name.trim(),
-          email: params.email.trim().toLowerCase(),
           phone: params.phone.replace(/\D/g, "").slice(-10),
           dp: "",
         },
@@ -255,7 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, cryptoKey, loading, login, sendOtp, verifyOtp, register, logout }}>
+    <AuthContext.Provider value={{ session, cryptoKey, loading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
