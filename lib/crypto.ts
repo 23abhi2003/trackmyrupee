@@ -109,5 +109,6 @@ export async function decryptStore(key: CryptoKey, payload: EncryptedPayload): P
     interests: Array.isArray(parsed.interests) ? parsed.interests : [],
     chitts: Array.isArray(parsed.chitts) ? parsed.chitts : [],
     lends: Array.isArray(parsed.lends) ? parsed.lends : [],
+    profile: parsed.profile && typeof parsed.profile === "object" ? parsed.profile : undefined,
   };
 }

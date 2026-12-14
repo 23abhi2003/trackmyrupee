@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { ChittReminder, Expense, Income, InterestEntry, LendEntry, TrackMyRupeeStore } from "@/lib/types";
+import type { ChittReminder, Expense, Income, InterestEntry, LendEntry, TrackMyRupeeStore, UserProfile } from "@/lib/types";
 import { apiFetch, hasApiConfigured } from "@/lib/api";
 import { useAuth } from "@/lib/Auth";
 import { decryptStore, encryptStore, type EncryptedPayload } from "@/lib/crypto";
@@ -34,6 +34,7 @@ interface StoreContextValue {
   updateLend: (id: string, patch: Partial<LendEntry>) => void;
   deleteLend: (id: string) => void;
   replaceStore: (next: TrackMyRupeeStore) => void;
+  updateProfile: (patch: Partial<UserProfile>) => void;
   clearAllData: () => void;
 }
 
@@ -231,7 +232,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       commitStore((prev) => ({ ...prev, lends: prev.lends.filter((l) => l.id !== id) }));
     },
     replaceStore: (next) => {
-      commitStore(() => next);
+      commitStore((prev) => ({ ...next, profile: next.profile ?? prev.profile }));
+    },
+    updateProfile: (patch) => {
+      commitStore((prev) => ({
+        ...prev,
+        profile: {
+          name: patch.name ?? prev.profile?.name ?? "",
+          phone: patch.phone ?? prev.profile?.phone ?? "",
+          dp: patch.dp !== undefined ? patch.dp : prev.profile?.dp,
+        },
+      }));
     },
     clearAllData: () => {
       const empty = emptyStore();

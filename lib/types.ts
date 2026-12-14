@@ -116,10 +116,17 @@ export interface ChittReminder {
   updatedAt: string;
 }
 
+export interface UserProfile {
+  name: string;
+  phone: string;
+  dp?: string; // compressed base64 data URL stored inside AES-256-GCM encrypted vault
+}
+
 export interface TrackMyRupeeStore {
   expenses: Expense[];
   incomes: Income[];
   interests: InterestEntry[];
   chitts: ChittReminder[];
   lends: LendEntry[];
+  profile?: UserProfile;
 }
