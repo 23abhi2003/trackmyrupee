@@ -180,6 +180,32 @@ export default function LoginPage() {
 
         {/* Auth Card */}
         <div className="bg-white rounded-2xl shadow-md border border-[#EB9323]/35 p-5 sm:p-7">
+          {/* Clean Sign In / Create Account Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 bg-[#FAF7EF] p-1 rounded-lg border border-[#EB9323]/30 mb-5">
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className={`py-2 rounded-md text-xs sm:text-sm font-bold transition-all ${
+                mode === "login"
+                  ? "bg-[#061B68] text-[#FAF7EF] shadow-xs"
+                  : "text-[#061B68]/70 hover:text-[#061B68]"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode("register")}
+              className={`py-2 rounded-md text-xs sm:text-sm font-bold transition-all ${
+                mode === "register"
+                  ? "bg-[#EB9323] text-[#061B68] shadow-xs"
+                  : "text-[#061B68]/70 hover:text-[#061B68]"
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
           <div className="text-center mb-5">
             <h2
               className="text-xl sm:text-2xl font-bold text-[#061B68] tracking-tight"
@@ -189,7 +215,7 @@ export default function LoginPage() {
             </h2>
             <p className="text-xs sm:text-sm text-[#061B68]/65 mt-1">
               {mode === "login"
-                ? "Enter mobile number & password/PIN"
+                ? "Enter your registered mobile & password"
                 : "Verify mobile with OTP & set your password"}
             </p>
           </div>
