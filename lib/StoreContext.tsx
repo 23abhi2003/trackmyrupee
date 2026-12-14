@@ -1,32 +1,17 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ChittReminder, Expense, Income, InterestEntry, LendEntry, TrackMyRupeeStore } from "@/lib/types";
 import { apiFetch, hasApiConfigured } from "@/lib/api";
+import { useAuth } from "@/lib/Auth";
+import { decryptStore, encryptStore, type EncryptedPayload } from "@/lib/crypto";
+import { uid } from "@/lib/format";
 import {
-  addChittReminder,
-  addExpenseItem,
-  addIncomeItem,
-  addInterestEntry,
-  addLendEntry,
-  createChittRecord,
-  createExpenseRecord,
-  createIncomeRecord,
-  createInterestRecord,
-  createLendRecord,
-  deleteChittReminder,
-  deleteExpenseItem,
-  deleteIncomeItem,
-  deleteInterestEntry,
-  deleteLendEntry,
+  deleteEncryptedVault,
   emptyStore,
-  loadStore,
-  saveStore,
-  updateChittReminder,
-  updateExpenseItem,
-  updateIncomeItem,
-  updateInterestEntry,
-  updateLendEntry,
+  loadEncryptedVault,
+  purgeLegacyPlainStorage,
+  saveEncryptedVault,
 } from "@/lib/storage";
 
 interface StoreContextValue {
@@ -54,148 +39,210 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-function syncRemote(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): void {
-  if (!hasApiConfigured()) return;
-  void apiFetch(path, {
-    method,
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  }).catch(() => {
-    // Keep optimistic local state if offline; next reload reconciles with API.
-  });
-}
-
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const { session, cryptoKey, loading: authLoading } = useAuth();
   const [store, setStore] = useState<TrackMyRupeeStore>(emptyStore);
+  const storeRef = useRef<TrackMyRupeeStore>(emptyStore());
   const [ready, setReady] = useState(false);
   const [apiConnected, setApiConnected] = useState(false);
 
-  const reloadLocal = useCallback(() => {
-    setStore(loadStore());
-  }, []);
+  const commitStore = useCallback(
+    (updater: (prev: TrackMyRupeeStore) => TrackMyRupeeStore) => {
+      const next = updater(storeRef.current);
+      storeRef.current = next;
+      setStore(next);
+
+      if (!session?.vaultId || !cryptoKey) return;
+
+      void (async () => {
+        const encrypted = await encryptStore(cryptoKey, next);
+        saveEncryptedVault(session.vaultId, encrypted);
+        if (hasApiConfigured()) {
+          try {
+            const res = await apiFetch("/api/vault", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(encrypted),
+            });
+            setApiConnected(res.ok);
+          } catch {
+            setApiConnected(false);
+          }
+        }
+      })();
+    },
+    [session?.vaultId, cryptoKey]
+  );
 
   useEffect(() => {
+    purgeLegacyPlainStorage();
+    if (authLoading) return;
+
+    if (!session?.vaultId || !cryptoKey) {
+      const empty = emptyStore();
+      storeRef.current = empty;
+      setStore(empty);
+      setApiConnected(false);
+      setReady(true);
+      return;
+    }
+
+    const activeVaultId = session.vaultId;
+    const activeKey = cryptoKey;
     let cancelled = false;
-    async function init() {
-      const local = loadStore();
-      setStore(local);
+    setReady(false);
+
+    async function loadVault() {
+      const localEnc = loadEncryptedVault(activeVaultId);
+      let remoteEnc: EncryptedPayload | null = null;
+      let remoteOk = false;
 
       if (hasApiConfigured()) {
         try {
-          const res = await apiFetch("/api/store");
+          const res = await apiFetch("/api/vault");
           if (res.ok) {
-            const remote = (await res.json()) as Partial<TrackMyRupeeStore>;
-            const normalized: TrackMyRupeeStore = {
-              expenses: Array.isArray(remote.expenses) ? remote.expenses : [],
-              incomes: Array.isArray(remote.incomes) ? remote.incomes : [],
-              interests: Array.isArray(remote.interests) ? remote.interests : [],
-              chitts: Array.isArray(remote.chitts) ? remote.chitts : [],
-              lends: Array.isArray(remote.lends) ? remote.lends : [],
-            };
-            if (!cancelled) {
-              saveStore(normalized);
-              setStore(normalized);
-              setApiConnected(true);
+            remoteOk = true;
+            const data = (await res.json()) as Partial<EncryptedPayload> & { empty?: boolean };
+            if (!data.empty && data.iv && data.ciphertext) {
+              remoteEnc = {
+                iv: data.iv,
+                ciphertext: data.ciphertext,
+                version: typeof data.version === "number" ? data.version : 1,
+                updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : "",
+              };
             }
           }
         } catch {
-          if (!cancelled) setApiConnected(false);
+          remoteOk = false;
         }
       }
-      if (!cancelled) setReady(true);
+
+      // Pick whichever encrypted snapshot is newer (or remote if local is absent).
+      let chosen: EncryptedPayload | null = null;
+      if (remoteEnc && localEnc) {
+        chosen = remoteEnc.updatedAt >= localEnc.updatedAt ? remoteEnc : localEnc;
+      } else {
+        chosen = remoteEnc ?? localEnc;
+      }
+
+      let decrypted = emptyStore();
+      if (chosen) {
+        try {
+          decrypted = await decryptStore(activeKey, chosen);
+          saveEncryptedVault(activeVaultId, chosen);
+        } catch {
+          decrypted = emptyStore();
+        }
+      }
+
+      if (!cancelled) {
+        storeRef.current = decrypted;
+        setStore(decrypted);
+        setApiConnected(remoteOk);
+        setReady(true);
+      }
     }
 
-    init();
-
-    const handler = () => reloadLocal();
-    window.addEventListener("trackmyrupee:store-updated", handler);
-    window.addEventListener("storage", handler);
+    void loadVault();
     return () => {
       cancelled = true;
-      window.removeEventListener("trackmyrupee:store-updated", handler);
-      window.removeEventListener("storage", handler);
     };
-  }, [reloadLocal]);
+  }, [authLoading, session?.vaultId, cryptoKey]);
 
   const value: StoreContextValue = {
     store,
     ready,
     apiConnected,
     addExpense: (item) => {
-      const created = createExpenseRecord(item);
-      setStore(addExpenseItem(item, created));
-      syncRemote("/api/expenses", "POST", created);
+      const now = new Date().toISOString();
+      const created: Expense = { ...item, id: uid("exp"), createdAt: now, updatedAt: now };
+      commitStore((prev) => ({ ...prev, expenses: [created, ...prev.expenses] }));
     },
     updateExpense: (id, patch) => {
-      setStore(updateExpenseItem(id, patch));
-      syncRemote(`/api/expenses/${encodeURIComponent(id)}`, "PUT", patch);
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...patch, updatedAt: now } : e)),
+      }));
     },
     deleteExpense: (id) => {
-      setStore(deleteExpenseItem(id));
-      syncRemote(`/api/expenses/${encodeURIComponent(id)}`, "DELETE");
+      commitStore((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }));
     },
     addIncome: (item) => {
-      const created = createIncomeRecord(item);
-      setStore(addIncomeItem(item, created));
-      syncRemote("/api/incomes", "POST", created);
+      const now = new Date().toISOString();
+      const created: Income = { ...item, id: uid("inc"), createdAt: now, updatedAt: now };
+      commitStore((prev) => ({ ...prev, incomes: [created, ...prev.incomes] }));
     },
     updateIncome: (id, patch) => {
-      setStore(updateIncomeItem(id, patch));
-      syncRemote(`/api/incomes/${encodeURIComponent(id)}`, "PUT", patch);
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        incomes: prev.incomes.map((i) => (i.id === id ? { ...i, ...patch, updatedAt: now } : i)),
+      }));
     },
     deleteIncome: (id) => {
-      setStore(deleteIncomeItem(id));
-      syncRemote(`/api/incomes/${encodeURIComponent(id)}`, "DELETE");
+      commitStore((prev) => ({ ...prev, incomes: prev.incomes.filter((i) => i.id !== id) }));
     },
     addInterest: (item) => {
-      const created = createInterestRecord(item);
-      setStore(addInterestEntry(item, created));
-      syncRemote("/api/interests", "POST", created);
+      const now = new Date().toISOString();
+      const created: InterestEntry = { ...item, id: uid("int"), createdAt: now, updatedAt: now };
+      commitStore((prev) => ({ ...prev, interests: [created, ...prev.interests] }));
     },
     updateInterest: (id, patch) => {
-      setStore(updateInterestEntry(id, patch));
-      syncRemote(`/api/interests/${encodeURIComponent(id)}`, "PUT", patch);
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        interests: prev.interests.map((entry) =>
+          entry.id === id ? { ...entry, ...patch, updatedAt: now } : entry
+        ),
+      }));
     },
     deleteInterest: (id) => {
-      setStore(deleteInterestEntry(id));
-      syncRemote(`/api/interests/${encodeURIComponent(id)}`, "DELETE");
+      commitStore((prev) => ({ ...prev, interests: prev.interests.filter((e) => e.id !== id) }));
     },
     addChitt: (item) => {
-      const created = createChittRecord(item);
-      setStore(addChittReminder(item, created));
-      syncRemote("/api/chitts", "POST", created);
+      const now = new Date().toISOString();
+      const created: ChittReminder = { ...item, id: uid("cht"), createdAt: now, updatedAt: now };
+      commitStore((prev) => ({ ...prev, chitts: [created, ...prev.chitts] }));
     },
     updateChitt: (id, patch) => {
-      setStore(updateChittReminder(id, patch));
-      syncRemote(`/api/chitts/${encodeURIComponent(id)}`, "PUT", patch);
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        chitts: prev.chitts.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: now } : c)),
+      }));
     },
     deleteChitt: (id) => {
-      setStore(deleteChittReminder(id));
-      syncRemote(`/api/chitts/${encodeURIComponent(id)}`, "DELETE");
+      commitStore((prev) => ({ ...prev, chitts: prev.chitts.filter((c) => c.id !== id) }));
     },
     addLend: (item) => {
-      const created = createLendRecord(item);
-      setStore(addLendEntry(item, created));
-      syncRemote("/api/lends", "POST", created);
+      const now = new Date().toISOString();
+      const created: LendEntry = { ...item, id: uid("lnd"), createdAt: now, updatedAt: now };
+      commitStore((prev) => ({ ...prev, lends: [created, ...prev.lends] }));
     },
     updateLend: (id, patch) => {
-      setStore(updateLendEntry(id, patch));
-      syncRemote(`/api/lends/${encodeURIComponent(id)}`, "PUT", patch);
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        lends: prev.lends.map((l) => (l.id === id ? { ...l, ...patch, updatedAt: now } : l)),
+      }));
     },
     deleteLend: (id) => {
-      setStore(deleteLendEntry(id));
-      syncRemote(`/api/lends/${encodeURIComponent(id)}`, "DELETE");
+      commitStore((prev) => ({ ...prev, lends: prev.lends.filter((l) => l.id !== id) }));
     },
     replaceStore: (next) => {
-      saveStore(next);
-      setStore(next);
-      syncRemote("/api/store", "PUT", next);
+      commitStore(() => next);
     },
     clearAllData: () => {
       const empty = emptyStore();
-      saveStore(empty);
+      storeRef.current = empty;
       setStore(empty);
-      syncRemote("/api/store", "DELETE");
+      if (session?.vaultId) {
+        deleteEncryptedVault(session.vaultId);
+      }
+      if (hasApiConfigured() && session?.token) {
+        void apiFetch("/api/vault", { method: "DELETE" }).catch(() => {});
+      }
     },
   };
 

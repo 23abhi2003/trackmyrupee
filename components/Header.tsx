@@ -4,16 +4,34 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { Avatar, Button, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem } from "@heroui/react";
-import { Menu, PanelLeftClose, PanelLeftOpen, ArrowLeft, PlusCircle, Database, BarChart3, Percent, BellRing, HandCoins, Calculator } from "lucide-react";
+import {
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ArrowLeft,
+  PlusCircle,
+  Database,
+  BarChart3,
+  Percent,
+  BellRing,
+  HandCoins,
+  Calculator,
+  LogOut,
+  ShieldCheck,
+} from "lucide-react";
 
 export default function Header({
   collapsed,
   onToggleSidebar,
   onOpenMobileMenu,
+  maskedPhone,
+  onLogout,
 }: {
   collapsed: boolean;
   onToggleSidebar: () => void;
   onOpenMobileMenu: () => void;
+  maskedPhone?: string;
+  onLogout: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -91,7 +109,7 @@ export default function Header({
         <DropdownTrigger>
           <button
             type="button"
-            aria-label="Quick menu"
+            aria-label="Account menu"
             className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#EB9323] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF7EF]"
           >
             <Avatar
@@ -101,11 +119,13 @@ export default function Header({
             />
           </button>
         </DropdownTrigger>
-        <DropdownMenu aria-label="Track My Rupee Menu">
-          <DropdownItem key="brand" isReadOnly textValue="Track My Rupee" className="cursor-default opacity-100 data-[hover=true]:bg-transparent">
-            <p className="text-sm font-bold text-[#061B68]">Track My Rupee</p>
+        <DropdownMenu aria-label="Account Menu">
+          <DropdownItem key="whoami" isReadOnly textValue="Encrypted Vault" className="cursor-default opacity-100 data-[hover=true]:bg-transparent">
+            <p className="text-sm font-bold text-[#061B68] flex items-center gap-1.5">
+              <ShieldCheck size={14} className="text-[#16803C]" /> Encrypted Vault
+            </p>
             <p className="text-[11px] text-[#061B68]/60" style={{ fontFamily: "var(--font-mono)" }}>
-              Income &bull; Tracking &bull; Growth
+              {maskedPhone || "Signed in"} &middot; AES-256-GCM
             </p>
           </DropdownItem>
           <DropdownItem key="interests" as={Link} href="/interests" startContent={<Percent size={16} />}>
@@ -125,6 +145,15 @@ export default function Header({
           </DropdownItem>
           <DropdownItem key="backup" as={Link} href="/backup" startContent={<Database size={16} />}>
             Data &amp; Backup
+          </DropdownItem>
+          <DropdownItem
+            key="logout"
+            color="danger"
+            className="text-danger"
+            startContent={<LogOut size={16} />}
+            onPress={onLogout}
+          >
+            Sign out &amp; Lock
           </DropdownItem>
         </DropdownMenu>
       </Dropdown>

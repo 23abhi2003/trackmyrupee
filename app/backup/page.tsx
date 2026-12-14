@@ -143,10 +143,10 @@ export default function BackupPage() {
           className={!apiConnected && !hasApiConfigured() ? "text-[#061B68] bg-[#FAF7EF] font-semibold" : "font-semibold"}
         >
           {apiConnected
-            ? `API Connected (${API_BASE})`
+            ? `AES-256 Encrypted Vault Synced (${API_BASE})`
             : hasApiConfigured()
-              ? `API Offline (${API_BASE}) — Using Local Storage`
-              : "Local Browser Storage"}
+              ? `AES-256 Encrypted Local Vault (API Offline)`
+              : "AES-256 Encrypted Browser Storage"}
         </Chip>
       </div>
 
