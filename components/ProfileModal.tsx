@@ -145,6 +145,13 @@ export default function ProfileModal({
               />
 
               <Input
+                label="Email"
+                variant="bordered"
+                isReadOnly
+                value={store.profile?.email || "—"}
+              />
+
+              <Input
                 label="Mobile Number"
                 variant="bordered"
                 isReadOnly

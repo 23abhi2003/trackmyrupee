@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { Input, Button, Chip } from "@heroui/react";
-import { Eye, EyeOff, Phone, Lock, User, KeyRound, CheckCircle2 } from "lucide-react";
+import { Eye, EyeOff, Phone, Lock, User, KeyRound, CheckCircle2, Mail } from "lucide-react";
 import { useAuth } from "@/lib/Auth";
 
 type Mode = "login" | "register";
@@ -14,12 +14,13 @@ export default function LoginPage() {
   const [mode, setMode] = useState<Mode>("login");
 
   // ---- Sign In state ----
-  const [phone, setPhone] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   // ---- Create Account state ----
   const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
   const [regPhone, setRegPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpToken, setOtpToken] = useState("");
@@ -45,12 +46,12 @@ export default function LoginPage() {
   async function handleLoginSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
     setError("");
-    if (!phone.trim() || !password.trim()) {
-      setError("Enter your mobile number and password/PIN.");
+    if (!identifier.trim() || !password.trim()) {
+      setError("Enter your email or mobile number and password.");
       return;
     }
     setSubmitting(true);
-    const result = await login(phone.trim(), password.trim());
+    const result = await login(identifier.trim(), password.trim());
     setSubmitting(false);
     if (!result.ok) {
       setError(result.error || "Sign in failed. Please try again.");
@@ -61,32 +62,31 @@ export default function LoginPage() {
     setError("");
     setInfo("");
     setDemoOtpBanner("");
-    const digits = regPhone.replace(/\D/g, "");
-    if (digits.length < 10) {
-      setError("Enter a valid 10-digit mobile number first.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
+      setError("Enter a valid email address first.");
       return;
     }
     setSendingOtp(true);
-    const res = await sendOtp(regPhone);
+    const res = await sendOtp(regEmail, regName);
     setSendingOtp(false);
     if (!res.ok || !res.otpToken) {
-      setError(res.error || "Could not send OTP.");
+      setError(res.error || "Could not send email OTP.");
       return;
     }
     setOtpToken(res.otpToken);
     setOtpSent(true);
     setOtpVerified(false);
-    if (res.smsSent) {
-      setInfo("OTP sent to your mobile number.");
+    if (res.emailSent) {
+      setInfo("Verification OTP sent to your email.");
     } else if (res.demoOtp) {
-      setDemoOtpBanner(`Test OTP (SMS gateway not configured): ${res.demoOtp}`);
+      setDemoOtpBanner(`Test OTP (Email sender key not configured yet): ${res.demoOtp}`);
     }
   }
 
   async function handleVerifyOtp(): Promise<void> {
     setError("");
     if (!otpToken) {
-      setError("Send OTP first.");
+      setError("Send email OTP first.");
       return;
     }
     if (otp.trim().length < 4) {
@@ -94,14 +94,14 @@ export default function LoginPage() {
       return;
     }
     setVerifyingOtp(true);
-    const res = await verifyOtp(regPhone, otp, otpToken);
+    const res = await verifyOtp(regEmail, otp, otpToken);
     setVerifyingOtp(false);
     if (!res.ok) {
       setError(res.error || "Invalid OTP.");
       return;
     }
     setOtpVerified(true);
-    setInfo("Mobile number verified.");
+    setInfo("Email verified successfully.");
   }
 
   async function handleRegisterSubmit(e: FormEvent): Promise<void> {
@@ -111,16 +111,20 @@ export default function LoginPage() {
       setError("Enter your full name.");
       return;
     }
-    if (regPhone.replace(/\D/g, "").length < 10) {
-      setError("Enter a valid 10-digit mobile number.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
+      setError("Enter a valid email address.");
       return;
     }
     if (!otpSent || !otpToken) {
-      setError("Please click Send OTP and verify your mobile number.");
+      setError("Please click Send OTP and verify your email.");
       return;
     }
     if (!otpVerified) {
-      setError("Please verify your OTP first.");
+      setError("Please verify your email OTP first.");
+      return;
+    }
+    if (regPhone.replace(/\D/g, "").length < 10) {
+      setError("Enter a valid 10-digit mobile number.");
       return;
     }
     if (regPassword.trim().length < 4) {
@@ -135,6 +139,7 @@ export default function LoginPage() {
     setSubmitting(true);
     const res = await register({
       name: regName.trim(),
+      email: regEmail.trim(),
       phone: regPhone.trim(),
       password: regPassword.trim(),
       otp: otp.trim(),
@@ -180,7 +185,6 @@ export default function LoginPage() {
 
         {/* Auth Card */}
         <div className="bg-white rounded-2xl shadow-md border border-[#EB9323]/35 p-5 sm:p-7">
-          {/* Clean Sign In / Create Account Switcher */}
           <div className="grid grid-cols-2 gap-1.5 bg-[#FAF7EF] p-1 rounded-lg border border-[#EB9323]/30 mb-5">
             <button
               type="button"
@@ -215,24 +219,23 @@ export default function LoginPage() {
             </h2>
             <p className="text-xs sm:text-sm text-[#061B68]/65 mt-1">
               {mode === "login"
-                ? "Enter your registered mobile & password"
-                : "Verify mobile with OTP & set your password"}
+                ? "Enter your email or mobile number & password"
+                : "Verify your email with OTP & create password"}
             </p>
           </div>
 
           {mode === "login" ? (
             <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
               <Input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                label="Mobile number"
+                type="text"
+                autoComplete="username"
+                label="Email or Mobile number"
                 labelPlacement="outside"
-                placeholder="10-digit mobile number"
+                placeholder="Email or 10-digit mobile"
                 variant="bordered"
                 size="md"
-                value={phone}
-                onValueChange={setPhone}
+                value={identifier}
+                onValueChange={setIdentifier}
                 isRequired
                 radius="sm"
                 classNames={{
@@ -240,15 +243,15 @@ export default function LoginPage() {
                   input: "text-base sm:text-sm",
                   inputWrapper: "h-11 sm:h-12",
                 }}
-                startContent={<Phone className="w-4 h-4 text-[#0A2484] shrink-0" />}
+                startContent={<Mail className="w-4 h-4 text-[#0A2484] shrink-0" />}
               />
 
               <Input
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
-                label="Password / PIN"
+                label="Password"
                 labelPlacement="outside"
-                placeholder="Enter password or PIN"
+                placeholder="Enter password"
                 variant="bordered"
                 size="md"
                 value={password}
@@ -290,17 +293,6 @@ export default function LoginPage() {
               >
                 Sign In
               </Button>
-
-              <div className="pt-2 text-center text-xs sm:text-sm text-[#061B68]/70">
-                Don&apos;t have an account?{" "}
-                <button
-                  type="button"
-                  onClick={() => switchMode("register")}
-                  className="text-[#C96F12] font-bold hover:underline"
-                >
-                  Create Account
-                </button>
-              </div>
             </form>
           ) : (
             <form onSubmit={handleRegisterSubmit} className="space-y-3.5" noValidate>
@@ -326,17 +318,16 @@ export default function LoginPage() {
 
               <div className="flex items-end gap-2">
                 <Input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  label="Mobile number"
+                  type="email"
+                  autoComplete="email"
+                  label="Email Address"
                   labelPlacement="outside"
-                  placeholder="10-digit mobile"
+                  placeholder="you@example.com"
                   variant="bordered"
                   size="md"
-                  value={regPhone}
+                  value={regEmail}
                   onValueChange={(v) => {
-                    setRegPhone(v);
+                    setRegEmail(v);
                     setOtpSent(false);
                     setOtpVerified(false);
                     setOtpToken("");
@@ -348,7 +339,7 @@ export default function LoginPage() {
                     input: "text-base sm:text-sm",
                     inputWrapper: "h-11",
                   }}
-                  startContent={<Phone className="w-4 h-4 text-[#0A2484] shrink-0" />}
+                  startContent={<Mail className="w-4 h-4 text-[#0A2484] shrink-0" />}
                 />
                 <Button
                   type="button"
@@ -374,7 +365,7 @@ export default function LoginPage() {
                     type="text"
                     inputMode="numeric"
                     maxLength={6}
-                    label="Enter OTP"
+                    label="Email OTP"
                     labelPlacement="outside"
                     placeholder="6-digit OTP"
                     variant="bordered"
@@ -413,6 +404,27 @@ export default function LoginPage() {
                   )}
                 </div>
               )}
+
+              <Input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                label="Mobile Number"
+                labelPlacement="outside"
+                placeholder="10-digit mobile number"
+                variant="bordered"
+                size="md"
+                value={regPhone}
+                onValueChange={setRegPhone}
+                isRequired
+                radius="sm"
+                classNames={{
+                  label: "!text-[#061B68] font-semibold text-xs sm:text-sm",
+                  input: "text-base sm:text-sm",
+                  inputWrapper: "h-11",
+                }}
+                startContent={<Phone className="w-4 h-4 text-[#0A2484] shrink-0" />}
+              />
 
               <Input
                 type={showRegPass ? "text" : "password"}
@@ -487,17 +499,6 @@ export default function LoginPage() {
               >
                 Create Account
               </Button>
-
-              <div className="pt-1 text-center text-xs sm:text-sm text-[#061B68]/70">
-                Already have an account?{" "}
-                <button
-                  type="button"
-                  onClick={() => switchMode("login")}
-                  className="text-[#C96F12] font-bold hover:underline"
-                >
-                  Sign In
-                </button>
-              </div>
             </form>
           )}
         </div>

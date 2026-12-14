@@ -7,7 +7,7 @@ import { emptyStore, saveEncryptedVault } from "@/lib/storage";
 
 export interface AuthSession {
   vaultId: string;
-  maskedPhone: string;
+  maskedLabel: string;
   token: string;
   expiresAt: number;
 }
@@ -18,6 +18,7 @@ interface StoredSessionPayload extends AuthSession {
 
 interface RegisterParams {
   name: string;
+  email: string;
   phone: string;
   password: string;
   otp: string;
@@ -28,17 +29,26 @@ interface AuthContextValue {
   session: AuthSession | null;
   cryptoKey: CryptoKey | null;
   loading: boolean;
-  login: (phone: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  sendOtp: (phone: string) => Promise<{ ok: boolean; otpToken?: string; demoOtp?: string; smsSent?: boolean; error?: string }>;
-  verifyOtp: (phone: string, otp: string, otpToken: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  sendOtp: (
+    email: string,
+    name?: string
+  ) => Promise<{ ok: boolean; otpToken?: string; demoOtp?: string; emailSent?: boolean; error?: string }>;
+  verifyOtp: (email: string, otp: string, otpToken: string) => Promise<{ ok: boolean; error?: string }>;
   register: (params: RegisterParams) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function maskPhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
+function maskIdentifier(raw: string): string {
+  const s = raw.trim();
+  if (s.includes("@")) {
+    const [local, domain] = s.split("@");
+    const visible = local.slice(0, 2);
+    return `${visible}•••@${domain}`;
+  }
+  const digits = s.replace(/\D/g, "");
   if (digits.length <= 4) return "••••";
   return `••••••${digits.slice(-4)}`;
 }
@@ -67,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           setSession({
             vaultId: parsed.vaultId,
-            maskedPhone: parsed.maskedPhone || "Account",
+            maskedLabel: parsed.maskedLabel || "Account",
             token: parsed.token,
             expiresAt: parsed.expiresAt,
           });
@@ -86,15 +96,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function finalizeSession(
-    phone: string,
-    secret: string,
+    identifier: string,
+    password: string,
     data: { token: string; vaultId: string; vaultSalt: string; expiresAt?: number }
   ): Promise<{ key: CryptoKey; nextSession: AuthSession }> {
-    const key = await deriveVaultKey(phone, secret, data.vaultSalt);
+    const key = await deriveVaultKey(data.vaultId, password, data.vaultSalt);
     const jwk = await exportKeyToJwk(key);
     const nextSession: AuthSession = {
       vaultId: data.vaultId,
-      maskedPhone: maskPhone(phone),
+      maskedLabel: maskIdentifier(identifier),
       token: data.token,
       expiresAt: data.expiresAt || Date.now() + 7 * 86400 * 1000,
     };
@@ -103,12 +113,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { key, nextSession };
   }
 
-  async function login(phone: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  async function login(identifier: string, password: string): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone.trim(), password: password.trim() }),
+        body: JSON.stringify({ identifier: identifier.trim(), password: password.trim() }),
       });
 
       const data = (await res.json().catch(() => ({}))) as {
@@ -120,10 +130,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
 
       if (!res.ok || !data.token || !data.vaultId || !data.vaultSalt) {
-        return { ok: false, error: data.error || "Invalid mobile number or password." };
+        return { ok: false, error: data.error || "Invalid email/mobile number or password." };
       }
 
-      const { key, nextSession } = await finalizeSession(phone, password, {
+      const { key, nextSession } = await finalizeSession(identifier, password, {
         token: data.token,
         vaultId: data.vaultId,
         vaultSalt: data.vaultSalt,
@@ -137,35 +147,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function sendOtp(phone: string) {
+  async function sendOtp(email: string, name?: string) {
     try {
       const res = await apiFetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone.trim() }),
+        body: JSON.stringify({ email: email.trim(), name: name?.trim() }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         otpToken?: string;
         demoOtp?: string;
-        smsSent?: boolean;
+        emailSent?: boolean;
         error?: string;
       };
       if (!res.ok || !data.otpToken) {
-        return { ok: false, error: data.error || "Could not send OTP." };
+        return { ok: false, error: data.error || "Could not send email OTP." };
       }
-      return { ok: true, otpToken: data.otpToken, demoOtp: data.demoOtp, smsSent: data.smsSent };
+      return { ok: true, otpToken: data.otpToken, demoOtp: data.demoOtp, emailSent: data.emailSent };
     } catch {
       return { ok: false, error: "Could not reach the server. Check your connection and try again." };
     }
   }
 
-  async function verifyOtp(phone: string, otp: string, otpToken: string) {
+  async function verifyOtp(email: string, otp: string, otpToken: string) {
     try {
       const res = await apiFetch("/api/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone.trim(), otp: otp.trim(), otpToken }),
+        body: JSON.stringify({ email: email.trim(), otp: otp.trim(), otpToken }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
@@ -183,6 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          email: params.email.trim().toLowerCase(),
           phone: params.phone.trim(),
           password: params.password.trim(),
           otp: params.otp.trim(),
@@ -200,18 +211,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: data.error || "Could not create account." };
       }
 
-      const { key, nextSession } = await finalizeSession(params.phone, params.password, {
+      const { key, nextSession } = await finalizeSession(params.email, params.password, {
         token: data.token,
         vaultId: data.vaultId,
         vaultSalt: data.vaultSalt,
         expiresAt: data.expiresAt,
       });
 
-      // Encrypt user's name & phone inside their private AES-256-GCM vault (never plaintext in D1)
       const initialStore = {
         ...emptyStore(),
         profile: {
           name: params.name.trim(),
+          email: params.email.trim().toLowerCase(),
           phone: params.phone.replace(/\D/g, "").slice(-10),
           dp: "",
         },

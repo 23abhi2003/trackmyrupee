@@ -27,24 +27,16 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length > 10 && digits.startsWith("91")) {
-    return digits.slice(-10);
-  }
-  return digits;
-}
-
 /**
- * Derives a deterministic 256-bit AES-GCM CryptoKey from the user's phone, PIN,
- * and server-provided per-user salt using PBKDF2-SHA256 (100,000 iterations).
- * Neither the phone/PIN nor the derived key is ever persisted to localStorage or D1.
+ * Derives a deterministic 256-bit AES-GCM CryptoKey from the user's password,
+ * opaque vaultId, and per-user vaultSalt using PBKDF2-SHA256 (100,000 iterations).
+ * Allows signing in with either email or mobile number while keeping the exact
+ * same encryption key. Neither password nor key is persisted to localStorage or D1.
  */
-export async function deriveVaultKey(phone: string, pin: string, vaultSalt: string): Promise<CryptoKey> {
-  const normalized = normalizePhone(phone);
+export async function deriveVaultKey(vaultId: string, password: string, vaultSalt: string): Promise<CryptoKey> {
   const baseKey = await window.crypto.subtle.importKey(
     "raw",
-    encoder.encode(`${normalized}:${pin.trim()}`),
+    encoder.encode(password.trim()),
     "PBKDF2",
     false,
     ["deriveKey"]
@@ -53,7 +45,7 @@ export async function deriveVaultKey(phone: string, pin: string, vaultSalt: stri
   return window.crypto.subtle.deriveKey(
     {
       name: "PBKDF2",
-      salt: encoder.encode(`trackmyrupee:v1:${vaultSalt}`),
+      salt: encoder.encode(`trackmyrupee:v1:${vaultId}:${vaultSalt}`),
       iterations: 100000,
       hash: "SHA-256",
     },

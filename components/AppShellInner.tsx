@@ -70,7 +70,7 @@ function Shell({ children }: { children: ReactNode }) {
         collapsed={collapsed}
         onToggleSidebar={toggleCollapsed}
         onOpenMobileMenu={() => setDrawerOpen(true)}
-        maskedPhone={session.maskedPhone}
+        maskedPhone={session.maskedLabel}
         onLogout={logout}
       />
 

@@ -35,7 +35,7 @@ export default function Header({
   const { isOpen: profileOpen, onOpen: openProfile, onOpenChange: onProfileOpenChange } = useDisclosure();
 
   const displayName = store.profile?.name?.trim() || "Profile";
-  const displayPhone = store.profile?.phone || maskedPhone || "";
+  const displaySub = store.profile?.email || store.profile?.phone || maskedPhone || "";
   const dp = store.profile?.dp || undefined;
   const initial = (store.profile?.name?.trim() || "₹").charAt(0).toUpperCase();
 
@@ -140,9 +140,9 @@ export default function Header({
                 />
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#061B68] truncate">{displayName}</p>
-                  {displayPhone && (
+                  {displaySub && (
                     <p className="text-[11px] text-[#061B68]/60 truncate" style={{ fontFamily: "var(--font-mono)" }}>
-                      {displayPhone}
+                      {displaySub}
                     </p>
                   )}
                 </div>

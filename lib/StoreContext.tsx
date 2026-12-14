@@ -239,6 +239,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...prev,
         profile: {
           name: patch.name ?? prev.profile?.name ?? "",
+          email: patch.email ?? prev.profile?.email,
           phone: patch.phone ?? prev.profile?.phone ?? "",
           dp: patch.dp !== undefined ? patch.dp : prev.profile?.dp,
         },

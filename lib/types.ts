@@ -118,6 +118,7 @@ export interface ChittReminder {
 
 export interface UserProfile {
   name: string;
+  email?: string;
   phone: string;
   dp?: string; // compressed base64 data URL stored inside AES-256-GCM encrypted vault
 }
