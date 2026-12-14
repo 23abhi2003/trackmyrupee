@@ -1,11 +1,16 @@
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import AppShell from "@/components/AppShell";
 
 export const metadata: Metadata = {
   title: "Track My Rupee — Income • Tracking • Growth",
   description: "Personal spending, income, and person-given interest tracker with auto-generated & editable interest ledger.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -20,7 +25,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body
-        className="font-body bg-[#061B68] min-h-screen text-foreground"
+        className="font-body bg-[#061B68] min-h-screen text-foreground overflow-x-hidden"
         style={{ fontFamily: "var(--font-body)" }}
       >
         <AppShell>{children}</AppShell>
